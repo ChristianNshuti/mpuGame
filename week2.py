@@ -10,6 +10,11 @@ pygame.display.set_caption("Tilt Ball Maze (MPU Test)")
 clock = pygame.time.Clock()
 FPS = 60
 
+# === Load Sounds ===
+pygame.mixer.init()
+win_sound = pygame.mixer.Sound("win.mp3")
+lose_sound = pygame.mixer.Sound("lose.mp3")
+
 # === Ball Setup ===
 ball_radius = 15
 ball_x, ball_y = 50, 50
@@ -41,13 +46,17 @@ danger_zones = [
     pygame.Rect(450, 300, 50, 50)
 ]
 
-# === Serial Setup (MPU) ===
-arduino_port = "COM3"   # Change to your port
+# === Timer Setup ===
+start_ticks = pygame.time.get_ticks()
+font = pygame.font.SysFont(None, 36)
+
+# === Serial Setup ===
+arduino_port = "COM3"  # Change to your Arduino port
 baud_rate = 115200
 ser = serial.Serial(arduino_port, baud_rate, timeout=0.1)
 
-# --- Optional: scale factor for movement ---
-scale = 0.05  # smaller = slower ball
+# Movement sensitivity
+scale = 0.05  # adjust for slower/faster ball movement
 
 # === Game Loop ===
 running = True
@@ -58,16 +67,17 @@ while running:
         if event.type == pygame.QUIT:
             running = False
 
-    # --- Read Serial Data ---
+    # --- Read MPU Data from Serial ---
     try:
         line = ser.readline().decode('utf-8').strip()
         if line:
             ax, ay, az, gx, gy, gz = map(int, line.split(','))
-            # Map MPU tilt to ball movement
             dx = int(ax * scale)
             dy = int(ay * scale)
+        else:
+            dx = dy = 0
     except:
-        dx = dy = 0  # default if no data
+        dx = dy = 0
 
     # --- Move Ball Separately X and Y ---
     ball_rect = pygame.Rect(ball_x + dx - ball_radius, ball_y - ball_radius, ball_radius*2, ball_radius*2)
@@ -78,33 +88,38 @@ while running:
     if not any(ball_rect.colliderect(wall) for wall in walls):
         ball_y += dy
 
-    # --- Keep Ball Inside Screen ---
+    # Keep inside screen
     ball_x = max(ball_radius, min(WIDTH - ball_radius, ball_x))
     ball_y = max(ball_radius, min(HEIGHT - ball_radius, ball_y))
 
-    # --- Draw Walls ---
+    # --- Draw Maze ---
     for wall in walls:
         pygame.draw.rect(screen, (200, 50, 50), wall)
-
-    # --- Draw Danger Zones ---
     for danger in danger_zones:
         pygame.draw.rect(screen, (200, 0, 0), danger)
-
-    # --- Draw Goal ---
     pygame.draw.rect(screen, (50, 50, 200), goal)
-
-    # --- Draw Ball ---
     pygame.draw.circle(screen, (50, 200, 50), (int(ball_x), int(ball_y)), ball_radius)
 
-    # --- Win Condition ---
+    # --- Draw Timer ---
+    seconds = (pygame.time.get_ticks() - start_ticks) // 1000
+    timer_text = font.render(f"Time: {seconds}s", True, (255, 255, 255))
+    screen.blit(timer_text, (10, 10))
+
+    # --- Win / Lose ---
     ball_rect = pygame.Rect(ball_x - ball_radius, ball_y - ball_radius, ball_radius*2, ball_radius*2)
     if ball_rect.colliderect(goal):
-        print("You Win!")
+        win_sound.play()
+        text = font.render("You Win!", True, (255, 255, 0))
+        screen.blit(text, (WIDTH//2 - 60, HEIGHT//2 - 24))
+        pygame.display.flip()
+        pygame.time.delay(3000)
         running = False
-
-    # --- Fail Condition ---
     if any(ball_rect.colliderect(danger) for danger in danger_zones):
-        print("You Lose!")
+        lose_sound.play()
+        text = font.render("You Lose!", True, (255, 0, 0))
+        screen.blit(text, (WIDTH//2 - 60, HEIGHT//2 - 24))
+        pygame.display.flip()
+        pygame.time.delay(3000)
         running = False
 
     pygame.display.flip()
